@@ -2,7 +2,7 @@ import type { CalendarEvent } from "@lib/calendar";
 import dayjs from "dayjs";
 import timezone from "dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -38,6 +38,7 @@ type CalendarProps = {
   events: {
     id: string;
     event: CalendarEvent;
+    link: string | null;
   }[];
 };
 
@@ -62,14 +63,6 @@ function eventDayKey(date: Date, allDay: boolean): string {
 }
 
 const dayKey = (date: Date): string => dayjs.utc(date).format(DATE_FORMAT);
-
-function getShortTitle(title: string, maxLength: number = 30): string {
-  if (title.length <= maxLength) return title;
-
-  const truncationSuffix = "...";
-  const truncated = title.substring(0, maxLength - truncationSuffix.length);
-  return `${truncated}${truncationSuffix}`;
-}
 
 type WeekEventSegment = {
   id: string;
@@ -151,13 +144,20 @@ type CalendarWeekProps = {
   events: EventItem[];
   month: number;
   todayKey: string;
+  onSelectEvent: (event: CalendarEvent) => void;
 };
 
-function CalendarWeek({ dates, events, month, todayKey }: CalendarWeekProps) {
+function CalendarWeek({
+  dates,
+  events,
+  month,
+  todayKey,
+  onSelectEvent,
+}: CalendarWeekProps) {
   const segments = getWeekEventSegments(events, dates);
 
   return (
-    <div className="relative min-h-26">
+    <div className="relative min-h-16 sm:min-h-26">
       {/* Background: day cells, borders and today's highlight. */}
       <div className="pointer-events-none absolute inset-0 grid grid-cols-7">
         {dates.map((date) => (
@@ -171,10 +171,13 @@ function CalendarWeek({ dates, events, month, todayKey }: CalendarWeekProps) {
       </div>
 
       {/* Foreground: date numbers and event bars. */}
-      <div className="relative grid grid-cols-7 gap-y-1 pb-4">
+      <div className="relative grid grid-cols-7 gap-y-1 pb-1 sm:pb-4">
         {/* First row contains the day numbers. */}
         {dates.map((date) => (
-          <div key={dayKey(date)} className="min-w-0 p-2">
+          <div
+            key={dayKey(date)}
+            className="min-w-0 p-1 text-sm sm:p-2 sm:text-base"
+          >
             <span
               className={
                 date.getUTCMonth() === month ? "" : "text-foreground-400"
@@ -187,7 +190,10 @@ function CalendarWeek({ dates, events, month, todayKey }: CalendarWeekProps) {
 
         {/* Event bars span one or multiple day columns. */}
         {segments.map((segment) => (
-          <div
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => onSelectEvent(segment.event)}
             key={segment.id}
             style={{
               gridColumn: `${segment.startColumn} / ${segment.endColumn}`,
@@ -195,26 +201,42 @@ function CalendarWeek({ dates, events, month, todayKey }: CalendarWeekProps) {
             }}
             title={segment.event.title}
             className={[
-              "min-w-0 hyphens-auto break-words bg-dsek-blue/20",
-              "px-2 py-1 text-sm",
-              segment.continuesBefore ? "rounded-l-none" : "rounded-l-md ml-2",
-              segment.continuesAfter ? "rounded-r-none" : "rounded-r-md mr-2",
+              "min-w-0 min-h-6 truncate bg-dsek-blue/20 px-1 text-left text-xs hover:cursor-pointer hover:bg-dsek-blue/30 sm:px-2 sm:py-1 sm:text-sm",
+              segment.continuesBefore ? "" : "ml-px rounded-l-md sm:ml-2",
+              segment.continuesAfter ? "" : "mr-px rounded-r-md sm:mr-2",
             ].join(" ")}
           >
-            {getShortTitle(segment.event.title)}
-          </div>
+            {segment.event.title}
+          </button>
         ))}
       </div>
     </div>
   );
 }
 
+function isLink(text: string): boolean {
+  return text.startsWith("https://");
+}
+
 export default function Calendar({ events }: CalendarProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const dialogTitle = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
+  const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(
+    null,
+  );
   const [today, setToday] = useState(() => dayjs().tz(CALENDAR_TZ));
 
   const [currentMonth, setCurrentMonth] = useState(() =>
     dayjs().tz(CALENDAR_TZ).startOf("month"),
   );
+
+  useEffect(() => {
+    if (selectedEvent) {
+      dialog.current?.showModal();
+      dialogTitle.current?.focus();
+    }
+  }, [selectedEvent]);
 
   useEffect(() => {
     const now = dayjs().tz(CALENDAR_TZ);
@@ -246,25 +268,25 @@ export default function Calendar({ events }: CalendarProps) {
   return (
     <div>
       {/* Month navigation. */}
-      <div className="flex justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-1 text-sm sm:text-base">
         <button
           type="button"
           onClick={() => changeMonth(-1)}
-          aria-label="Previous month"
-          className="hover:cursor-pointer"
+          aria-label="Föregående månad"
+          className="min-h-11 hover:cursor-pointer"
         >
           Föregående
         </button>
 
-        <div className="text-2xl">
+        <div aria-live="polite" className="text-lg sm:text-2xl">
           {MONTHS[month]} {year}
         </div>
 
         <button
           type="button"
           onClick={() => changeMonth(1)}
-          aria-label="Next month"
-          className="hover:cursor-pointer"
+          aria-label="Nästa månad"
+          className="min-h-11 hover:cursor-pointer"
         >
           Nästa
         </button>
@@ -273,8 +295,14 @@ export default function Calendar({ events }: CalendarProps) {
       {/* Weekday headers. */}
       <div className="grid grid-cols-7">
         {WEEKDAYS.map((day) => (
-          <div key={day} className="min-w-0 border border-background-300 p-2">
-            {day}
+          <div
+            key={day}
+            className="min-w-0 border border-background-300 p-1 text-sm sm:p-2 sm:text-base"
+          >
+            <span aria-hidden="true" className="sm:hidden">
+              {day[0]}
+            </span>
+            <span className="sr-only sm:not-sr-only">{day}</span>
           </div>
         ))}
       </div>
@@ -287,8 +315,49 @@ export default function Calendar({ events }: CalendarProps) {
           events={events}
           month={month}
           todayKey={todayKey}
+          onSelectEvent={setSelectedEvent}
         />
       ))}
+      <dialog
+        ref={dialog}
+        aria-labelledby={titleId}
+        onClose={() => setSelectedEvent(null)}
+        className="m-auto max-h-[85dvh] w-96 max-w-[calc(100%-2rem)] overflow-y-auto rounded-lg bg-background-50 p-4 text-inherit shadow-lg backdrop:bg-black/50"
+      >
+        <h2
+          id={titleId}
+          ref={dialogTitle}
+          tabIndex={-1}
+          className="wrap-anywhere text-lg font-bold"
+        >
+          {selectedEvent?.title}
+        </h2>
+        {selectedEvent?.location && (
+          <p className="mt-2 wrap-anywhere">Plats: {selectedEvent.location}</p>
+        )}
+        {selectedEvent?.description && isLink(selectedEvent.description) ? (
+          <a
+            href={selectedEvent.description}
+            className="mt-2 whitespace-pre-wrap wrap-anywhere underline hover:text-dsek-pink"
+          >
+            {selectedEvent.description}
+          </a>
+        ) : (
+          selectedEvent?.description && (
+            <p className="mt-2 whitespace-pre-wrap wrap-anywhere">
+              {selectedEvent.description}
+            </p>
+          )
+        )}
+        <form method="dialog" className="mt-4">
+          <button
+            type="submit"
+            className="min-h-11 hover:cursor-pointer rounded bg-background-200 px-4"
+          >
+            Stäng
+          </button>
+        </form>
+      </dialog>
     </div>
   );
 }
