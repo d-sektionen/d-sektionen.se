@@ -11,9 +11,10 @@ interface Props {
 const { link } = Astro.props;
 ---
 
-{link ?
-    <a href={link} rel="noopener" target="_blank" >
-      <EventBody {...Astro.props}/>
-    </a>
-  :
-    <EventBody {...Astro.props}/>}
+{link ? (
+  <a href={link} rel="noopener" target="_blank">
+    <EventBody {...Astro.props} />
+  </a>
+) : (
+  <EventBody {...Astro.props} />
+)}

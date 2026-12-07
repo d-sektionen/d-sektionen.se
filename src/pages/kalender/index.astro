@@ -13,9 +13,19 @@ events
   )
   .reverse();
 
-const selectedEvents: { id: string; event: CalendarEvent }[] = [];
+const selectedEvents: {
+  id: string;
+  event: CalendarEvent;
+  link: string | null;
+}[] = [];
 for (const event of events) {
-  selectedEvents.push({ id: event.id, event: event.data });
+  const description = event.data.description?.trim();
+  let link = null;
+  if (description?.startsWith("http")) {
+    link = description;
+  }
+
+  selectedEvents.push({ id: event.id, event: event.data, link });
 }
 ---
 
